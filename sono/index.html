@@ -72,7 +72,6 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--up);border:0;bor
   <div class="warn" id="env" hidden></div>
   <p id="err" role="alert"></p>
   <p class="dim s">Deixa o iPhone a carregar a uns 40 cm da cabeça, com a parte de baixo virada para ti, e bloqueia-o. O som não sai deste iPhone.</p>
-  <button class="plain" id="test">Fazer teste de 1 minuto</button>
   <section id="trend" hidden><h2 id="trendT"></h2><div id="trendG"></div><p class="dim s" id="tagCmp"></p></section>
   <section id="nightsS"><h2>Noites</h2><ul class="list" id="nights"></ul></section>
   <details><summary>Definições</summary>
@@ -81,6 +80,8 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--up);border:0;bor
   <div class="row"><label for="goal">Objetivo na cama</label><select id="goal"><option value="7">7 h</option><option value="7.5">7 h 30</option><option value="8">8 h</option><option value="8.5">8 h 30</option><option value="9">9 h</option></select></div>
   <div class="row"><label for="full">Gravação completa</label><select id="full"><option value="-1">Só o ressonar</option><option value="0">Só os eventos</option><option value="1">1 noite</option><option value="3">3 noites</option><option value="7">7 noites</option></select></div>
   <p class="dim s">Uma noite de 8 horas ocupa cerca de 230 MB. Depois do prazo ficam só os eventos, até 14 noites. Os favoritos ficam sempre. <span id="space"></span></p>
+  <button class="plain" id="test" style="display:block">Testar 1 minuto com o iPhone bloqueado</button>
+  <p class="dim s">O resultado do teste não fica guardado.</p>
   <button class="plain" id="export">Exportar dados (JSON, sem áudio)</button></details>
   <details><summary>O que isto mede</summary>
   <p class="dim s">A app ouve o som do quarto. Não mede fases do sono nem oxigénio, não deteta apneia e pode confundir o teu ressonar com o de outra pessoa. A pontuação é uma estimativa, não um resultado clínico.</p>
@@ -243,7 +244,8 @@ $('theme').onchange=e=>theme(e.target.value);$('sunBtn').onclick=()=>theme(isDar
 let dbp;
 const db=()=>dbp??=new Promise((ok,no)=>{const r=indexedDB.open('sono',2);
   r.onupgradeneeded=()=>{const d=r.result,S=d.objectStoreNames;if(!S.contains('nights'))d.createObjectStore('nights',{keyPath:'start'});if(S.contains('clips'))d.deleteObjectStore('clips');if(!S.contains('audio'))d.createObjectStore('audio')};
-  r.onsuccess=()=>{r.result.onclose=r.result.onversionchange=()=>{try{r.result.close()}catch{}dbp=null};ok(r.result)};r.onerror=()=>{dbp=null;no(r.error)}});
+  r.onsuccess=()=>{r.result.onclose=r.result.onversionchange=()=>{try{r.result.close()}catch{}dbp=null};ok(r.result)};r.onerror=()=>{dbp=null;no(r.error)};
+  r.onblocked=()=>{$('err').textContent='A app está aberta noutro separador com uma versão antiga. Fecha esse separador para veres as tuas noites.';const ok0=r.onsuccess;r.onsuccess=()=>{$('err').textContent='';ok0()}}});
 const tx=async(s,m,f)=>{const d=await db();return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const saveNight=n=>tx('nights','readwrite',s=>s.put(n));
 /* noites da primeira versão: só tinham totais por minuto */
@@ -263,7 +265,7 @@ async function scan(n){
   if((n.pk&&!n.stale)||n.pr||n.open)return false;const P=[],d=await db();
   for(let a=n.start-1000;a<n.end;a+=600000){const K=IDBKeyRange.bound([n.start,a],[n.start,a+600000],false,true);
     await new Promise((ok,no)=>{const t=d.transaction('audio'),s=t.objectStore('audio'),k=s.getAllKeys(K),v=s.getAll(K);t.onerror=()=>no(t.error);
-      t.oncomplete=()=>{k.result.forEach((q,i)=>{const w=new DataView(v.result[i]);for(let j=0;j*REC<w.byteLength;j++)P.push(q[1]+j*1000,20*Math.log10(w.getFloat32(j*REC,true)*30000))});ok()}})}
+      t.onabort=()=>no(t.error);t.oncomplete=()=>{try{k.result.forEach((q,i)=>{const w=new DataView(v.result[i]);for(let j=0;(j+1)*REC<=w.byteLength;j++)P.push(q[1]+j*1000,20*Math.log10(w.getFloat32(j*REC,true)*30000))});ok()}catch(e){no(e)}}})}
   if(!P.length)return false;setPk(n,P);n.stale=false;await saveNight(n);return true}
 /* Apaga todo o som que não seja ressonar ou favorito, com precisão de 1 segundo. As horas e contagens ficam. */
 async function clean(n){
@@ -593,10 +595,11 @@ async function home(){
   let L=[];try{L=await allNights()}catch{$('err').textContent='O armazenamento está bloqueado (navegação privada?). As noites não vão ser guardadas.'}
   let broke=false;
   for(const n of L)if(n.open){n.open=false;if(!n.test&&Date.now()-n.end<3*36e5)broke=n.start;await saveNight(n).catch(()=>{})} // página fechada a meio: ficam os eventos e o som já guardados
-  const all=L.sort((a,b)=>b.start-a.start);L=all.filter(n=>!n.test);
+  for(const n of L)if(n.test)await wipe(n.start).catch(()=>{});
+  L=L.filter(n=>!n.test).sort((a,b)=>b.start-a.start);const all=L;
+  $('nights').innerHTML=!all.length?'<li class="dim s" style="padding:8px 0">Ainda não há noites neste browser. Cada browser guarda as suas: se já gravaste noutro sítio, como dentro da app do Claude ou num separador privado, abre a página lá.</li>':all.map(n=>{try{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${new Date(n.end).toLocaleDateString('pt-PT',{weekday:'long'}).replace('-feira','').replace(/^./,c=>c.toUpperCase())}, ${new Date(n.end).getDate()}/${new Date(n.end).getMonth()+1}<br><small class="dim">${dur(s.sn)} a ressonar</small></span>${spark(n)}<span class="score">${s.score??'—'}</span></button></li>`}catch{return `<li><button data-t="${n.start}"><span>${day(n.start)}<br><small class="dim">Não consegui ler o resumo</small></span></button></li>`}}).join('');
   last=L[0]||null;hero();
   const can=last&&Date.now()-last.end<3*36e5;$('resume').hidden=!can;if(can){$('resume').textContent=`Continuar a noite das ${hm(last.start)}`;if(broke===last.start)$('err').textContent=`A gravação parou às ${hm(last.end)}. O que estava gravado está guardado.`}
-  $('nights').innerHTML=!all.length?'<li class="dim s" style="padding:8px 0">Ainda não há noites neste browser. Cada browser guarda as suas: se já gravaste noutro sítio, como dentro da app do Claude ou num separador privado, abre a página lá.</li>':all.map(n=>{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${n.test?'Teste, '+hm(n.start)+', ':''}${new Date(n.end).toLocaleDateString('pt-PT',{weekday:n.test?'short':'long'}).replace('-feira','').replace(/^./,c=>c.toUpperCase())}, ${new Date(n.end).getDate()}/${new Date(n.end).getMonth()+1}<br><small class="dim">${dur(s.sn)} a ressonar</small></span>${spark(n)}<span class="score">${s.score??'—'}</span></button></li>`}).join('');
   $('nights').onclick=e=>{const b=e.target.closest('button');if(b)show(all.find(n=>n.start==b.dataset.t))};
   const V=L.map(n=>({n,s:summary(n,goal())})).filter(o=>o.s.cov>=3*3600);
   $('trend').hidden=V.length<2;if(V.length>=2){
