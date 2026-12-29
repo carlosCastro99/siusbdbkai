@@ -83,6 +83,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--up);border:0;bor
   </section>
   <section id="statS"><h2>Ressonar em números</h2><div class="nums" id="stat"></div><div id="zone"></div><div id="hour"></div><p class="dim s">Intensidade em dB acima do fundo do quarto. Não são decibéis de sonómetro.</p></section>
   <section id="highS"><h2>Destaques</h2><ul class="list" id="high"></ul></section>
+  <section id="partS"><h2>Partes da noite</h2><ul class="list" id="parts"></ul></section>
   <section id="evS"><h2>Eventos</h2><ul class="list" id="events"></ul></section>
   <section id="cleanS"><h2>Limpar a noite</h2><p class="dim s">Apaga o resto da gravação, incluindo voz e tosse. Ficam o som do ressonar, os favoritos e todas as horas e contagens. Conversas por cima do ressonar podem ficar.</p><button class="wide" id="clean"></button></section><p class="dim s" id="cleanR" role="status"></p>
   <section id="scoreS"><h2 id="scoreT"></h2><p class="dim s" id="scoreD"></p></section>
@@ -261,6 +262,7 @@ for(let i=0;i<x.length;i++){let v=x[i];for(let s=0;s<4;s+=2){const y=b0*v+z[s];z
 this.p+=1;while(this.p>=this.r){this.p-=this.r;const f=1-this.p;this.b[this.n++]=this.last+(v-this.last)*Math.max(0,Math.min(1,f));
 if(this.n===16000){const o=this.b;this.port.postMessage({x:o,t:Date.now()-1000},[o.buffer]);this.b=new Float32Array(16000);this.n=0}}this.last=v}
 return true}})`;
+const PART=3600000,EXTRA=900000; // partes de 1 h; o corte espera até 15 min pelo fim do ressonar
 let R=null,wake=null,uiTimer,armed=0;
 
 async function graph(){
@@ -295,7 +297,7 @@ async function start(test){
     if(!navigator.mediaDevices?.getUserMedia)throw{name:'NoMic'};
     const g=await graph(),now=Date.now();
     navigator.storage?.persist?.().catch(()=>{});
-    R={g,lastT:now,hidAt:0,lastSave:now,seg:null,ix:0,q:[],busy:false,fail:false,pks:[],n:{start:now,end:now,open:true,test:!!test,cap:[],events:[],gaps:[],tags:[],note:'',hid:0,hidOk:0}};
+    R={g,lastT:now,hidAt:0,lastSave:now,seg:null,ix:0,q:[],busy:false,fail:false,pks:[],n:{start:now,end:now,open:true,test:!!test,cap:[],events:[],parts:[[now,now]],gaps:[],tags:[],note:'',hid:0,hidOk:0}};
     const r=R;r.an=new Analyzer((e,novo)=>{if(novo)r.n.events.push(e);r.dirty=true});
     if(document.hidden)R.hidAt=now;
     await saveNight(R.n);
@@ -310,7 +312,7 @@ function seal(r){if(!r.seg)return;r.q.push([[r.n.start,r.seg.t],r.seg.b.slice(0,
 async function drain(r){ // se uma escrita falhar, o bloco fica em memória e volta a tentar
   if(r.busy)return;r.busy=true;
   try{while(r.q.length){const[k,b]=r.q[0];await tx('audio','readwrite',s=>s.put(b,k));r.q.shift()}
-    await saveNight(r.n);r.fail=false}catch{r.fail=true}finally{r.busy=false}}
+    await saveNight(r.n);r.saved=r.n.end;r.fail=false}catch{r.fail=true}finally{r.busy=false}}
 function chunk(x,t){
   let zero=true;for(let i=0;i<x.length;i+=7)if(x[i]!==0){zero=false;break}
   if(zero)return; // microfone silenciado pelo iOS: conta como falha, não como silêncio
@@ -322,7 +324,11 @@ function chunk(x,t){
   const m=Math.max(0,Math.floor((t-n.start)/60000));while(n.cap.length<=m)n.cap.push(0);n.cap[m]++;if(document.hidden)n.hidOk++;
   r.lastT=n.end=t+1000;
   r.an.push(x,t);
-  if(r.seg.n===10){seal(r);drain(r)}
+  const p=n.parts[n.parts.length-1],len=n.end-p[0];p[1]=n.end;
+  if(len>=PART){const near=(k,ms)=>{const e=r.an.open[k];return e&&n.end-e.t1<ms},c=r.an.pend[r.an.pend.length-1];
+    const busy=r.an.ev||near('snore',20000)||(c&&n.end-c.t1<12000)||['cough','voice','cry','other'].some(k=>near(k,3000));
+    if(!busy||len>=PART+EXTRA){n.parts.push([n.end,n.end]);seal(r)}}
+  if(!r.seg||r.seg.n===10){seal(r);drain(r)}
 }
 const count=ev=>Object.keys(NAME).map(k=>[ev.filter(e=>e.type===k).length,NAME[k].toLowerCase()]).filter(a=>a[0]).map(a=>a[1]+' '+a[0]).join(', ');
 function tick(){
@@ -331,7 +337,7 @@ function tick(){
   $('recS').textContent=!ok?'Sem som do microfone. A tentar recuperar…':R.fail?'Não consigo guardar o som. Verifica o espaço livre.':R.n.test?'Teste a decorrer':'A gravar';
   if(!ok)recover();
   $('meter').firstElementChild.style.width=ok&&R.an.floor!=null?Math.max(3,Math.min(100,(R.an.db-R.an.floor)*2.2))+'%':'0';
-  $('recD').textContent=R.n.test?'Bloqueia agora, faz algum som e desbloqueia ao fim de 1 minuto.':'Desde as '+hm(R.n.start);
+  $('recD').textContent=R.n.test?'Bloqueia agora, faz algum som e desbloqueia ao fim de 1 minuto.':`Desde as ${hm(R.n.start)}, parte ${R.n.parts.length}.${R.saved?' Guardado até às '+new Date(R.saved).toLocaleTimeString('pt-PT')+'.':''}`;
   const l=E[E.length-1];$('recE').textContent=l?`Eventos: ${count(E)}. Último às ${hm(l.t0)}.`:'';
 }
 document.addEventListener('visibilitychange',()=>{
@@ -351,7 +357,7 @@ async function finish(){
   if(!R)return;armed=0;$('stop').textContent='Terminar';clearInterval(uiTimer);
   const now=Date.now(),r=R,n=r.n;R=null;kill(r.g);
   if(r.an.ev)r.an.close(0);r.an.flush(now,true);if(now-r.lastT>4000)n.gaps.push([r.lastT,now]);
-  n.end=now;n.open=false;setPk(n,r.pks);seal(r);r.dirty=true;try{if(navigator.audioSession)navigator.audioSession.type='auto'}catch{}
+  n.end=now;n.open=false;n.parts[n.parts.length-1][1]=now;setPk(n,r.pks);seal(r);r.dirty=true;try{if(navigator.audioSession)navigator.audioSession.type='auto'}catch{}
   while(r.busy)await new Promise(k=>setTimeout(k,50));r.dirty=true;await drain(r);
   $('err').textContent=r.fail?'Parte do som não ficou guardada por falta de espaço.':'';
   $('rec').hidden=$('black').hidden=true;show(n);
@@ -398,8 +404,8 @@ async function compile(n,parts,play){
   $('player').src=url;$('player').playbackRate=$('player').defaultPlaybackRate=rate;mark();if(play)$('player').play().catch(()=>{});
 }
 const span=(e,max)=>({a:e.t0-1000,b:Math.min(e.t1,e.t0+max)+1000,e,label:`${hm(e.t0)}, ${NAME[e.type].toLowerCase()}`});
-function pick(n){
-  const E=n.events.filter(e=>!e.gone).sort((a,b)=>a.t0-b.t0);
+function pick(n,only=()=>true){
+  const E=n.events.filter(e=>!e.gone&&only(e)).sort((a,b)=>a.t0-b.t0);
   const f=mode==='all'||mode==='min'?E:mode==='fav'?E.filter(e=>e.fav):E.filter(e=>e.type===mode);
   let parts;if(mode==='min'){ // os mais fortes de cada tipo, à vez, até 1 minuto
     const g=Object.keys(NAME).map(k=>f.filter(e=>e.type===k).sort((a,b)=>b.level-a.level)),o=[];for(let i=0;o.length<10&&g.some(a=>a[i]);i++)for(const a of g)if(a[i]&&o.length<10)o.push(a[i]);
@@ -467,6 +473,8 @@ function draw(n){
     if(best[1]>best[0])H.push(['Período mais sossegado',`${hm(best[0])}–${hm(best[1])}, ${dur((best[1]-best[0])/1000)}`]);
     const hr={};E.forEach(e=>{const h=new Date(e.t0).getHours();hr[h]=(hr[h]||0)+1});const h=Object.keys(hr).sort((a,b)=>hr[b]-hr[a])[0];if(h&&hr[h]>1)H.push(['Hora mais agitada',`${h} h, ${hr[h]} eventos`])}
   $('highS').hidden=!H.length;$('high').innerHTML=H.map(([a,b,e])=>e?`<li><button data-i="${E.indexOf(e)}"><span>${a}<br><small class="dim">${b}</small></span><span aria-hidden="true">▶</span></button></li>`:`<li class="row"><span>${a}<br><small class="dim">${b}</small></span></li>`).join('');
+  const Q=n.parts||[];$('partS').hidden=Q.length<2;
+  $('parts').innerHTML=Q.map(([a,b],i)=>{const I=E.filter(e=>e.t0>=a&&e.t0<b),q=E.reduce((x,e)=>e.type==='snore'?x+Math.max(0,Math.min(e.t1,b)-Math.max(e.t0,a))/1000:x,0);return `<li><button data-p="${i}"><span>${hm(a)}–${hm(b)}<br><small class="dim">${q?dur(q)+' a ressonar':'sem ressonar'}, ${I.length} ${I.length===1?'evento':'eventos'}</small></span><span aria-hidden="true">▶</span></button></li>`}).join('');
   $('evS').hidden=$('compS').hidden=false;stats(n,s);
   $('cleanS').hidden=!!n.test||!!n.clean||(n.pr||0)>1;$('clean').textContent='Apagar tudo exceto o ressonar';
   $('events').innerHTML=E.some(e=>!e.gone)?E.map((e,i)=>e.gone?'':`<li class="ev" data-i="${i}"><button data-a="play">${hm(e.t0)}<br><small class="dim">${dur((e.t1-e.t0)/1000)}, ${lvl(e.level)}</small></button><select aria-label="Tipo de evento">${Object.entries(NAME).map(([k,t])=>`<option value="${k}"${k===e.type?' selected':''}>${t}</option>`).join('')}<option value="x">Remover</option></select><button class="star" data-a="fav" aria-label="Favorito" aria-pressed="${!!e.fav}">★</button></li>`).join(''):'<li class="row dim">Nenhum evento detetado.</li>';
@@ -487,6 +495,8 @@ $('clean').onclick=async()=>{const n=cur,b=$('clean');if(!n||b.disabled)return;
   if(Date.now()-cleanAt>5000){cleanAt=Date.now();b.textContent='Não dá para desfazer. Toca outra vez';setTimeout(()=>{if(!b.disabled&&cur===n&&!n.clean)b.textContent='Apagar tudo exceto o ressonar'},5000);return}
   cleanAt=0;b.disabled=true;b.textContent='A apagar…';job++;$('player').pause();
   try{const f=await clean(n);$('cleanR').textContent=`Libertados ${(f/1e6).toFixed(f<1e7?1:0).replace('.',',')} MB.`;if(cur===n){draw(n);compile(n,pick(n))}}catch{$('cleanR').textContent='Não consegui apagar tudo. Tenta outra vez.'}finally{b.disabled=false}};
+$('parts').onclick=e=>{const b=e.target.closest('button');if(!b)return;const[x,y]=cur.parts[b.dataset.p];mode='all';modes(cur);
+  const P=pick(cur,e=>e.t0>=x&&e.t0<y);compile(cur,P.length?P:[{a:x,b:Math.min(y,x+60000),label:'Gravação desde as '+hm(x)}],true);$('compS').scrollIntoView({block:'center'})};
 $('high').onclick=e=>{const b=e.target.closest('button');if(b){playEvent(cur.events[b.dataset.i]);$('compS').scrollIntoView({block:'center'})}};
 $('events').onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=cur.events[b.closest('li').dataset.i];
   if(b.dataset.a==='play')playEvent(v);else{v.fav=!v.fav;b.setAttribute('aria-pressed',v.fav);saveNight(cur);modes(cur)}};
