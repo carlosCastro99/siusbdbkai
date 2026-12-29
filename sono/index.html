@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- connect-src 'none': o browser impede esta página de enviar dados para qualquer servidor -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#1a0f12">
+<meta name="robots" content="noindex">
+<title>Sono</title>
+<style>
+:root{color-scheme:dark;--bg:#1a0f12;--up:#2a191d;--line:#4a3036;--ink:#f6e8e1;--dim:#bfa39d;--hot:#ff6b4a;--mid:#c9503a;--low:#8a3d35;--calm:#7cc4b4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:620px;margin:auto;padding:calc(24px + env(safe-area-inset-top)) 20px calc(48px + env(safe-area-inset-bottom))}
+h1{font:600 38px/1.05 ui-rounded,-apple-system,system-ui,sans-serif;margin:0 0 8px;letter-spacing:-.02em}
+h2{font:600 21px/1.2 ui-rounded,-apple-system,system-ui,sans-serif;margin:36px 0 12px}
+p{margin:0 0 12px}.dim{color:var(--dim)}small,.s{font-size:14px}
+[hidden]{display:none!important}
+button,select{font:inherit;color:inherit;min-height:48px;border:0;border-radius:14px;background:var(--up);padding:10px 16px}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--calm);outline-offset:2px}
+.go{display:block;width:100%;min-height:92px;border-radius:26px;background:var(--hot);color:#1a0f12;font:600 26px ui-rounded,-apple-system,system-ui,sans-serif;margin:24px 0 10px}
+.wide{width:100%}.plain{background:none;color:var(--calm);padding-inline:0}
+.warn{background:var(--calm);color:#0d211d;border-radius:16px;padding:14px 16px;margin:16px 0}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
+.nums b{display:block;font:600 26px/1.1 ui-rounded,-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.nums span{font-size:14px;color:var(--dim)}
+.list{list-style:none;margin:0;padding:0}.list li{border-top:1px solid var(--line)}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0}
+.list button{width:100%;background:none;border-radius:0;text-align:left;padding:12px 0;display:flex;justify-content:space-between;gap:12px}
+.tags{display:flex;flex-wrap:wrap;gap:8px}.tags button[aria-pressed=true]{background:var(--calm);color:#0d211d}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--dim);font-size:13px}
+audio{width:100%;height:40px;margin-bottom:12px}
+#rec{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;padding:calc(48px + env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom))}
+#clock{font:300 84px/1 ui-rounded,-apple-system,system-ui,sans-serif;color:#a8452f;font-variant-numeric:tabular-nums}
+#rec p{color:#9b6b60}#rec button{background:#24100c;color:#e07a5f;width:100%;max-width:420px;margin-top:10px}
+#meter{height:6px;width:200px;background:#24100c;border-radius:3px;margin:20px auto;overflow:hidden}#meter i{display:block;height:100%;width:0;background:#a8452f}
+#black{position:fixed;inset:0;background:#000;z-index:9}
+textarea{width:100%;font:inherit;color:inherit;background:var(--up);border:0;border-radius:14px;padding:12px 14px;min-height:76px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main id="home">
+  <h1>Boa noite</h1>
+  <p class="dim">Regista o ressonar e os ruídos da noite. O som é analisado neste iPhone e não sai daqui.</p>
+  <div class="warn" id="env" hidden></div>
+  <button class="go" id="start">Iniciar noite</button>
+  <p class="dim s">Deixa o iPhone a carregar na mesa de cabeceira, com o microfone virado para ti. Toca em Iniciar e bloqueia-o.</p>
+  <button class="wide" id="test">Testar com o iPhone bloqueado</button>
+  <p id="err" role="alert"></p>
+  <section id="trend" hidden><h2 id="trendT"></h2><div id="trendG"></div><p class="dim s" id="tagCmp"></p></section>
+  <h2>Noites</h2>
+  <ul class="list" id="nights"></ul>
+  <button class="plain" id="demo">Ver uma noite de exemplo</button>
+  <h2>Definições</h2>
+  <div class="row"><label for="goal">Objetivo na cama</label><select id="goal"><option value="7">7 h</option><option value="7.5">7 h 30</option><option value="8">8 h</option><option value="8.5">8 h 30</option><option value="9">9 h</option></select></div>
+  <div class="row"><label for="keep">Guardar excertos de som</label><select id="keep"><option value="1">Sim</option><option value="0">Não</option></select></div>
+  <button class="plain" id="export">Exportar dados (JSON, sem áudio)</button>
+  <h2>O que isto mede</h2>
+  <p class="dim s">A app ouve o som do quarto. Não mede fases do sono nem oxigénio, não deteta apneia e pode confundir o teu ressonar com o de outra pessoa. A pontuação é uma estimativa, não um resultado clínico.</p>
+  <p class="dim s">Ressonar alto com pausas na respiração, acordar engasgado ou muita sonolência durante o dia justificam falar com o médico, seja qual for a pontuação.</p>
+  <p class="dim s">Os excertos podem apanhar conversas. Avisa quem dorme contigo. São apagados ao fim de 14 noites.</p>
+</main>
+
+<main id="night" hidden>
+  <button class="plain" id="back">‹ Voltar</button>
+  <h1 id="nT"></h1><p class="dim" id="nS"></p>
+  <div class="warn" id="nW" hidden></div>
+  <div id="line"></div>
+  <div class="nums" id="nums"></div>
+  <section id="scoreS"><h2 id="scoreT"></h2><p class="dim s" id="scoreD"></p></section>
+  <section id="clipS"><h2>Excertos</h2><div id="clips"></div></section>
+  <section id="noteS"><h2>Como foi a noite?</h2><div class="tags" id="tags"></div><p></p>
+  <label for="note" class="dim s">Notas</label><textarea id="note"></textarea></section>
+  <button class="plain" id="del">Apagar esta noite</button>
+</main>
+
+<div id="rec" hidden>
+  <div><div id="clock"></div><p id="recS" aria-live="polite"></p><div id="meter"><i></i></div><p class="s" id="recD"></p></div>
+  <div style="width:100%"><p class="s">Podes bloquear o iPhone. O ponto laranja do microfone deve continuar visível.</p>
+  <button id="dark">Ecrã preto, sem bloquear</button><button id="stop">Terminar</button></div>
+</div>
+<div id="black" hidden></div>
+
+<script id="dsp">
+/* Deteção: recebe áudio mono a 16 kHz. Sem DOM, para poder ser testada fora do browser. */
+const SR=16000, FR=1600, N=2048;
+const HANN=Float32Array.from({length:FR},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(FR-1)));
+function fft(re,im){
+  for(let i=1,j=0;i<N;i++){let b=N>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t}}
+  for(let l=2;l<=N;l<<=1){const a=-2*Math.PI/l,h=l>>1,cw=Math.cos(a),sw=Math.sin(a);
+    for(let i=0;i<N;i+=l){let c=1,s=0;for(let k=i;k<i+h;k++){
+      const x=re[k+h]*c-im[k+h]*s,y=re[k+h]*s+im[k+h]*c;re[k+h]=re[k]-x;im[k+h]=im[k]-y;re[k]+=x;im[k]+=y;
+      const t=c*cw-s*sw;s=c*sw+s*cw;c=t}}}
+}
+class Analyzer{
+  /* cb.snore({t0,t1,level}) por cada intervalo confirmado; cb.noise({t0,dur,level}) para outros ruídos */
+  constructor(cb){this.cb=cb;this.re=new Float64Array(N);this.im=new Float64Array(N);this.reset()}
+  reset(){this.hist=[];this.floor=null;this.n=0;this.ev=null;this.quiet=0;this.pend=[];this.lastSnore=0;this.lastNoise=0}
+  push(x,t){for(let o=0;o+FR<=x.length;o+=FR)this.frame(x,o,t+o/SR*1000)}
+  frame(x,o,t){
+    let e=0;for(let i=0;i<FR;i++)e+=x[o+i]*x[o+i];
+    const db=10*Math.log10(e/FR+1e-12);this.db=db;
+    this.hist.push(db);if(this.hist.length>600)this.hist.shift();
+    if(this.n++%10===0&&this.hist.length>=20){const s=this.hist.slice().sort((a,b)=>a-b);this.floor=Math.max(-85,s[s.length*.15|0])}
+    if(this.floor===null)return;
+    const over=db-this.floor;
+    if(!this.ev){if(over>6){this.ev={t0:t,peak:over,lo:0,all:0,n:0};this.quiet=0}}
+    if(this.ev){const v=this.ev;
+      this.re.fill(0);this.im.fill(0);for(let i=0;i<FR;i++)this.re[i]=x[o+i]*HANN[i];fft(this.re,this.im);
+      let lo=0,all=0;for(let k=8;k<896;k++){const p=this.re[k]**2+this.im[k]**2;all+=p;if(k<128)lo+=p} // 60–1000 Hz / 60–7000 Hz
+      v.lo+=lo;v.all+=all;v.n++;v.peak=Math.max(v.peak,over);
+      if(over<Math.max(4,v.peak*.3)){if(++this.quiet>=3){v.dur=(v.n-this.quiet)*.1;this.ev=null;this.close(v)}}else this.quiet=0;
+      if(v.n>80){v.dur=v.n*.1;this.ev=null;this.close(v)}
+    }
+    if(this.n%10===0)this.flush(t);
+  }
+  close(v){
+    if(v.dur<.2)return;
+    v.low=v.lo/(v.all||1);v.cand=v.dur>=.5&&v.dur<=4&&v.low>=.75;this.pend.push(v);
+    if(!v.cand)return;
+    // cadeia rítmica para trás: respiração entre 1,8 e 9 s, com intervalos e níveis parecidos
+    const chain=[v];let mn=1e9,mx=0;
+    for(let i=this.pend.length-2;i>=0;i--){const p=this.pend[i],c=chain[0];if(!p.cand)continue;
+      const d=(c.t0-p.t0)/1000;if(d<1.8||p.peak<v.peak*.5)continue;if(d>9)break;
+      if(Math.abs(p.peak-v.peak)>14)continue;
+      if(Math.max(mx,d)/Math.min(mn,d)>1.9)break;
+      mn=Math.min(mn,d);mx=Math.max(mx,d);chain.unshift(p);if(chain.length>=6)break}
+    if(chain.length<4)return;
+    const a=chain[0].t0,odd=this.pend.filter(p=>p.t0>=a&&!p.cand&&p.peak>v.peak*.6).length;if(odd>chain.length/2)return;
+    chain.forEach(c=>c.snore=true);
+    const t1=v.t0+v.dur*1000,t0=Math.max(a,this.lastSnore);this.lastSnore=t1;
+    const pk=chain.map(c=>c.peak).sort((a,b)=>a-b);
+    if(t1>t0)this.cb.snore({t0,t1,level:pk[pk.length>>1]});
+  }
+  flush(t,all){
+    while(this.pend.length&&(all||t-this.pend[0].t0>45000)){const p=this.pend.shift();
+      if(!p.snore&&p.peak>=12&&!(p.t0<this.lastSnore&&p.cand)&&p.t0-this.lastNoise>30000){this.lastNoise=p.t0;this.cb.noise({t0:p.t0,dur:p.dur,level:p.peak})}}
+  }
+}
+/* Resumo e pontuação. night.bins[m]={c:s captados,s:s a ressonar,l:nível,n:ruídos} */
+function summary(n,goal){
+  const inBed=(n.end-n.start)/1000,cov=n.bins.reduce((a,b)=>a+(b?b.c:0),0),sn=n.bins.reduce((a,b)=>a+(b?b.s:0),0),
+  noise=n.bins.reduce((a,b)=>a+(b?b.n:0),0),pct=cov?sn/cov:0,perH=cov?noise/(cov/3600):0,coverage=inBed?Math.min(1,cov/inBed):0;
+  const r={inBed,cov,sn,noise,pct,perH,coverage,score:null};
+  if(cov>=3*3600&&coverage>=.8){r.a=Math.round(40*Math.min(1,inBed/3600/goal));r.b=Math.round(35*(1-Math.min(1,pct/.4)));r.c=Math.round(25*(1-Math.min(1,perH/6)));r.score=r.a+r.b+r.c}
+  return r;
+}
+</script>
+
+<script>
+{
+const $=i=>document.getElementById(i),p2=n=>String(n).padStart(2,'0');
+const hm=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
+const dur=s=>{if(s>0&&s<60)return Math.round(s)+' s';const m=Math.round(s/60);return m<60?m+' min':(m/60|0)+' h '+p2(m%60)};
+const day=t=>new Date(t).toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'});
+const lvl=l=>l<14?'leve':l<24?'moderado':'alto', col=l=>l<14?'var(--low)':l<24?'var(--mid)':'var(--hot)';
+const get=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}},put=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+$('goal').value=get('goal','8');$('keep').value=get('keep','1');
+$('goal').onchange=e=>put('goal',e.target.value);$('keep').onchange=e=>put('keep',e.target.value);
+const goal=()=>+$('goal').value;
+
+/* ---------- armazenamento ---------- */
+let dbp;
+const db=()=>dbp??=new Promise((ok,no)=>{const r=indexedDB.open('sono',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('nights',{keyPath:'start'});r.result.createObjectStore('clips',{keyPath:'id',autoIncrement:true}).createIndex('night','night')};
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>{dbp=null;no(r.error)}});
+const tx=async(s,m,f)=>{const d=await db();return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})};
+const saveNight=n=>tx('nights','readwrite',s=>s.put(n)), allNights=()=>tx('nights','readonly',s=>s.getAll());
+const clipsOf=t=>tx('clips','readonly',s=>s.index('night').getAll(t));
+const dropClips=t=>tx('clips','readwrite',s=>{s.index('night').openCursor(IDBKeyRange.only(t)).onsuccess=e=>{const c=e.target.result;if(c){c.delete();c.continue()}}});
+
+/* ---------- gravação ---------- */
+const WORKLET=`registerProcessor('cap',class extends AudioWorkletProcessor{
+constructor(){super();this.b=new Float32Array(16000);this.n=0;this.p=0;this.last=0;this.r=sampleRate/16000;
+const w=2*Math.PI*Math.min(6800,sampleRate*.45)/sampleRate,c=Math.cos(w),a=Math.sin(w)/1.414,g=1+a;
+this.k=[(1-c)/2/g,(1-c)/g,-2*c/g,(1-a)/g];this.z=[0,0,0,0]}
+process(i){const x=i[0][0];if(!x)return true;const[b0,b1,a1,a2]=this.k,z=this.z;
+for(let i=0;i<x.length;i++){let v=x[i];for(let s=0;s<4;s+=2){const y=b0*v+z[s];z[s]=b1*v-a1*y+z[s+1];z[s+1]=b0*v-a2*y;v=y}
+this.p+=1;while(this.p>=this.r){this.p-=this.r;const f=1-this.p;this.b[this.n++]=this.last+(v-this.last)*Math.max(0,Math.min(1,f));
+if(this.n===16000){const o=this.b;this.port.postMessage({x:o,t:Date.now()-1000},[o.buffer]);this.b=new Float32Array(16000);this.n=0}}this.last=v}
+return true}})`;
+const RING=SR*64;
+let R=null,wake=null,uiTimer,armed=0;
+
+async function graph(){
+  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch{}
+  const AC=window.AudioContext||window.webkitAudioContext;
+  const ctx=new AC();ctx.resume();
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}catch(e){ctx.close();throw e}
+  const u=URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'}));
+  try{await ctx.audioWorklet.addModule(u)}catch(e){stream.getTracks().forEach(t=>t.stop());ctx.close();throw e}finally{URL.revokeObjectURL(u)}
+  const src=ctx.createMediaStreamSource(stream),w=new AudioWorkletNode(ctx,'cap',{channelCount:1,channelCountMode:'explicit'}),mute=ctx.createGain();
+  mute.gain.value=0;src.connect(w).connect(mute).connect(ctx.destination);
+  await ctx.resume();
+  ctx.onstatechange=()=>{if(R&&R.g?.ctx===ctx&&ctx.state!=='running')ctx.resume().catch(()=>{})};
+  stream.getTracks()[0].onended=()=>recover();
+  w.port.onmessage=e=>{if(R&&R.g?.ctx===ctx)chunk(e.data.x,e.data.t)};
+  return{ctx,stream,src,w};
+}
+const kill=g=>{if(!g)return;g.ctx.onstatechange=null;g.stream.getTracks().forEach(t=>{t.onended=null;t.stop()});g.ctx.close().catch(()=>{})};
+let recovering=false;
+async function recover(){
+  if(!R||recovering)return;recovering=true;
+  try{if(R.g&&R.g.stream.getTracks()[0].readyState==='live'){await Promise.race([R.g.ctx.resume(),new Promise(r=>setTimeout(r,1500))])}
+    await new Promise(r=>setTimeout(r,2500));
+    if(R&&Date.now()-R.lastT>5000){const old=R.g;R.g=null;kill(old);const g=await graph();if(R)R.g=g;else kill(g)}
+  }catch{}finally{recovering=false}
+}
+
+async function start(test){
+  $('err').textContent='';$('start').disabled=$('test').disabled=true;
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw{name:'NoMic'};
+    const g=await graph(),now=Date.now();
+    navigator.storage?.persist?.().catch(()=>{});
+    R={g,lastT:now,ring:new Float32Array(RING),rp:0,rt:0,good:0,hidden:0,hidAt:0,lastSave:now,lastSn:{t:0,l:0},lastNo:0,cs:0,cn:0,keep:$('keep').value==='1'&&!test,
+      n:{start:now,end:now,open:true,test:!!test,bins:[],gaps:[],tags:[],note:'',hid:0,hidOk:0}};
+    R.an=new Analyzer({snore,noise});
+    if(document.hidden)R.hidAt=now;
+    await saveNight(R.n);
+    $('home').hidden=true;$('rec').hidden=false;$('recS').textContent=test?'Teste a decorrer':'A captar';tick();uiTimer=setInterval(tick,1000);
+  }catch(e){
+    if(R){kill(R.g);R=null}
+    $('err').textContent=e.name==='NotAllowedError'?'O Safari não tem acesso ao microfone. No menu da página (à esquerda do endereço), abre as definições do site, permite o microfone e tenta de novo.':
+      e.name==='NoMic'?'Este browser não dá acesso ao microfone. Abre a página no Safari, com endereço https.':'Não consegui iniciar: '+(e.message||e.name);
+  }finally{$('start').disabled=$('test').disabled=false}
+}
+const bin=t=>{const i=Math.max(0,Math.floor((t-R.n.start)/60000)),b=R.n.bins;while(b.length<=i)b.push({c:0,s:0,l:0,n:0});return b[i]};
+function gapTo(t){if(t-R.lastT>4000){R.n.gaps.push([R.lastT,t]);R.an.flush(t,true);R.an.reset();R.good=0}}
+function chunk(x,t){
+  let zero=true;for(let i=0;i<x.length;i+=7)if(x[i]!==0){zero=false;break}
+  if(zero)return; // microfone silenciado pelo iOS: conta como falha, não como silêncio
+  gapTo(t);
+  bin(t).c+=1;if(document.hidden)R.n.hidOk+=1;
+  const a=R.rp%RING;R.ring.set(x,a);R.rp+=SR;R.rt=t+1000;R.good+=1;
+  R.lastT=t+1000;R.n.end=t+1000;
+  R.an.push(x,t);
+  if(Date.now()-R.lastSave>60000){R.lastSave=Date.now();saveNight(R.n).catch(()=>{})}
+}
+function snore(e){
+  for(let t=e.t0;t<e.t1;){const nx=Math.min(e.t1,R.n.start+(Math.floor((t-R.n.start)/60000)+1)*60000),b=bin(t);b.s=Math.min(60,b.s+(nx-t)/1000);b.l=Math.max(b.l,e.level);t=nx}
+  const s=R.lastSn,q=e.t1-s.t;
+  if(R.keep&&R.cs<24&&(q>12*60000||(q>3*60000&&e.level>s.l+6))){R.cs++;R.lastSn={t:e.t1,l:e.level};clip(e.t1-12000,12,'snore',e.level)}
+}
+function noise(e){bin(e.t0).n++;if(R.keep&&R.cn<12&&e.level>=18&&e.t0-R.lastNo>10*60000){R.cn++;R.lastNo=e.t0;clip(e.t0-1000,8,'noise',e.level)}}
+function clip(t,s,kind,level){
+  const avail=Math.min(64,R.good),from=Math.max(t,R.rt-avail*1000),back=Math.round((R.rt-from)/1000*SR),len=Math.min(s*SR,back);if(len<SR)return;
+  const o=new Float32Array(len);let pk=0;for(let i=0;i<len;i++){o[i]=R.ring[((R.rp-back+i)%RING+RING)%RING];pk=Math.max(pk,Math.abs(o[i]))}
+  const g=Math.min(30,.7/(pk||1)),b=new ArrayBuffer(44+len*2),v=new DataView(b),str=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
+  str(0,'RIFF');v.setUint32(4,36+len*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,SR,true);v.setUint32(28,SR*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,len*2,true);
+  for(let i=0;i<len;i++)v.setInt16(44+i*2,Math.max(-1,Math.min(1,o[i]*g))*32767,true);
+  tx('clips','readwrite',st=>st.add({night:R.n.start,t:from,kind,level,wav:b})).catch(()=>{});
+}
+function tick(){
+  if(!R)return;$('clock').textContent=hm(Date.now());
+  const ok=Date.now()-R.lastT<5000;$('recS').textContent=ok?(R.n.test?'Teste a decorrer':'A captar'):'Sem som do microfone. A tentar recuperar…';
+  if(!ok)recover();
+  const m=$('meter').firstElementChild;m.style.width=ok&&R.an.floor!=null?Math.max(3,Math.min(100,(R.an.db-R.an.floor)*3))+'%':'0';
+  $('recD').textContent=R.n.test?'Bloqueia o iPhone 10 minutos, desbloqueia e toca em Terminar. '+dur((Date.now()-R.n.start)/1000):'Desde as '+hm(R.n.start);
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!R)return;const now=Date.now();
+  if(document.hidden){R.hidAt=now;saveNight(R.n).catch(()=>{})}
+  else{if(R.hidAt)R.n.hid+=(now-R.hidAt)/1000;R.hidAt=0;tick();if(!$('black').hidden)lockScreen()}
+});
+async function lockScreen(){try{wake=await navigator.wakeLock.request('screen')}catch{}}
+$('dark').onclick=()=>{$('black').hidden=false;lockScreen()};
+$('black').onclick=()=>{$('black').hidden=true;wake?.release().catch(()=>{});wake=null};
+$('stop').onclick=async()=>{
+  if(Date.now()-armed>4000){armed=Date.now();$('stop').textContent='Toca outra vez para terminar';setTimeout(()=>$('stop').textContent='Terminar',4000);return}
+  armed=0;$('stop').textContent='Terminar';clearInterval(uiTimer);
+  const now=Date.now(),r=R;r.an.flush(now,true);if(now-r.lastT>4000)r.n.gaps.push([r.lastT,now]);
+  r.n.end=now;r.n.open=false;R=null;kill(r.g);try{if(navigator.audioSession)navigator.audioSession.type='auto'}catch{}
+  try{await saveNight(r.n)}catch{$('err').textContent='Não consegui guardar a noite neste iPhone.'}
+  $('rec').hidden=true;show(r.n);
+};
+
+/* ---------- ecrãs ---------- */
+const TAGS=['Álcool','Jantar tarde','Nariz entupido','De costas','De lado','Muito cansado','Exercício'];
+let cur=null,urls=[];
+function chart(n){
+  const W=Math.min(580,innerWidth-40),H=170,B=H-26,T=n.end-n.start||1,x=t=>(t-n.start)/T*W,g=Math.max(1,Math.ceil(n.bins.length/(W/5)));let s='';
+  for(const[a,b]of n.gaps)s+=`<rect x="${x(a)}" y="0" width="${Math.max(2,x(b)-x(a))}" height="${B}" fill="url(#h)"/>`;
+  for(let i=0;i<n.bins.length;i+=g){const q=n.bins.slice(i,i+g),sn=q.reduce((a,b)=>a+b.s,0)/(q.length*60),l=Math.max(...q.map(b=>b.l)),no=q.some(b=>b.n),X=x(n.start+i*60000),w=Math.max(1.5,Math.min(W-X,g*60000/T*W-1));
+    if(sn>0){const h=Math.max(4,sn*(B-22));s+=`<rect x="${X}" y="${B-h}" width="${w}" height="${h}" rx="1.5" fill="${col(l)}"/>`}
+    if(no)s+=`<circle cx="${X+w/2}" cy="8" r="2.5" fill="var(--calm)"/>`}
+  const step=T>5*36e5?2:T>15e5?1:0;
+  let lab='';if(step){const d=new Date(n.start);d.setMinutes(0,0,0);for(let t=+d+36e5;t<n.end;t+=step*36e5)if(x(t)>18&&x(t)<W-18)lab+=`<text x="${x(t)}" y="${H-4}" text-anchor="middle">${new Date(t).getHours()} h</text>`}
+  else lab=`<text x="0" y="${H-4}">${hm(n.start)}</text><text x="${W}" y="${H-4}" text-anchor="end">${hm(n.end)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Linha temporal do ressonar"><defs><pattern id="h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="6" fill="var(--line)"/></pattern></defs>${s}<path d="M0 ${B}H${W}" stroke="var(--line)"/>${lab}</svg>
+  <p class="dim s">Barras: ressonar, mais claras quando é mais alto.${n.bins.some(b=>b.n)?' Pontos: outros ruídos.':''}${n.gaps.length?' Riscas: sem dados.':''}</p>`;
+}
+async function show(n,demo){
+  cur=demo?null:n;const s=summary(n,goal());
+  $('home').hidden=true;$('night').hidden=false;scrollTo(0,0);
+  $('nT').textContent=n.test?'Resultado do teste':s.sn<30?'Quase sem ressonar':`${dur(s.sn)} a ressonar`;
+  $('nS').textContent=(demo?'Noite de exemplo, com dados inventados. ':day(n.end)+', ')+`${hm(n.start)}–${hm(n.end)}`;
+  const w=$('nW');w.hidden=true;
+  const lost=n.gaps.reduce((a,g)=>a+(g[1]-g[0])/1000,0);
+  if(n.test){w.hidden=false;const r=n.hid?n.hidOk/n.hid:0;
+    w.textContent=n.hid<60?'O ecrã não esteve bloqueado tempo suficiente. Repete e deixa o iPhone bloqueado cerca de 10 minutos.':
+    r>=.95?`Funciona: captou ${dur(Math.min(n.hid,n.hidOk))} dos ${dur(n.hid)} com o ecrã bloqueado.${n.hid<540?' Para teres mais certeza, repete durante 10 minutos.':''}`:
+    `Não é fiável neste iPhone: captou só ${dur(n.hidOk)} dos ${dur(n.hid)} com o ecrã bloqueado. Usa "Ecrã preto, sem bloquear".`}
+  else if(s.coverage<.95&&lost>30){w.hidden=false;w.textContent=`O iPhone deixou de captar durante ${dur(lost)}. Esse tempo não conta como silêncio.`}
+  $('line').innerHTML=chart(n);
+  $('nums').innerHTML=[[dur(s.inBed),n.test?'duração':'na cama'],[s.cov?(s.pct*100).toFixed(0)+'%':'—','do tempo a ressonar'],[s.noise,'outros ruídos']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
+  $('scoreS').hidden=$('noteS').hidden=!!n.test;$('noteS').hidden||=!!demo;$('del').hidden=!!demo;$('del').textContent='Apagar esta noite';
+  $('scoreT').textContent=s.score==null?'Sem pontuação':`Pontuação estimada: ${s.score} em 100`;
+  $('scoreD').textContent=s.score==null?'São precisas pelo menos 3 horas captadas e 80% da noite com dados.':`Tempo na cama ${s.a}/40, pouco ressonar ${s.b}/35, quarto sossegado ${s.c}/25.`;
+  $('tags').innerHTML=TAGS.map(t=>`<button aria-pressed="${n.tags.includes(t)}">${t}</button>`).join('');$('note').value=n.note||'';
+  urls.forEach(URL.revokeObjectURL);urls=[];$('clips').textContent='';$('clipS').hidden=true;
+  if(!demo&&!n.test){const c=(await clipsOf(n.start).catch(()=>[])).sort((a,b)=>a.t-b.t);if(cur!==n)return;$('clipS').hidden=!c.length;
+    for(const k of c){const l=document.createElement('div'),a=document.createElement('audio'),u=URL.createObjectURL(new Blob([k.wav],{type:'audio/wav'}));urls.push(u);
+      l.textContent=`${hm(k.t)}, ${k.kind==='snore'?'ressonar '+lvl(k.level):'outro ruído'}`;a.controls=true;a.preload='metadata';a.src=u;$('clips').append(l,a)}}
+}
+$('tags').onclick=e=>{const b=e.target.closest('button');if(!b||!cur)return;const t=b.textContent,on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);cur.tags=cur.tags.filter(x=>x!==t);if(on)cur.tags.push(t);saveNight(cur)};
+$('note').oninput=()=>{if(cur){cur.note=$('note').value;saveNight(cur)}};
+$('back').onclick=()=>{$('night').hidden=true;$('home').hidden=false;home()};
+$('del').onclick=async()=>{if(!cur)return;if($('del').textContent[0]==='A'){$('del').textContent='Toca outra vez para apagar de vez';return}const t=cur.start;await dropClips(t);await tx('nights','readwrite',s=>s.delete(t));$('back').click()};
+async function home(){
+  let L=[];try{L=await allNights()}catch{$('err').textContent='O armazenamento está bloqueado (navegação privada?). As noites não vão ser guardadas.'}
+  for(const n of L)if(n.open){n.open=false;await saveNight(n)} // página fechada a meio: guarda-se até ao último minuto
+  L=L.filter(n=>!n.test).sort((a,b)=>b.start-a.start);
+  for(const n of L.slice(14))dropClips(n.start).catch(()=>{});
+  $('nights').innerHTML=L.length?L.map(n=>{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${day(n.end)}<br><small class="dim">${dur(s.inBed)} na cama, ${dur(s.sn)} a ressonar</small></span><b>${s.score??'—'}</b></button></li>`}).join(''):'<li class="row dim">Ainda não há noites. Faz primeiro o teste com o iPhone bloqueado.</li>';
+  $('nights').onclick=e=>{const b=e.target.closest('button');if(b)show(L.find(n=>n.start==b.dataset.t))};
+  const V=L.map(n=>({n,s:summary(n,goal())})).filter(o=>o.s.cov>=3*3600);
+  $('trend').hidden=V.length<2;if(V.length>=2){
+    const q=V.slice(0,14).reverse(),mx=Math.max(1,...q.map(o=>o.s.pct)),W=Math.min(580,innerWidth-40),top=Math.max(.05,...q.map(o=>o.s.pct)),w=W/q.length;
+    $('trendT').textContent=`Ressonar nas últimas ${q.length} noites`;
+    $('trendG').innerHTML=`<svg viewBox="0 0 ${W} 150" role="img" aria-label="Percentagem da noite a ressonar">`+q.map((o,i)=>{const h=Math.max(3,o.s.pct/top*100);return `<rect x="${i*w+2}" y="${124-h}" width="${Math.min(46,w-4)}" height="${h}" rx="3" fill="var(--mid)"/><text x="${i*w+2+Math.min(46,w-4)/2}" y="${118-h}" text-anchor="middle">${Math.round(o.s.pct*100)}${q.length<9?'%':''}</text><text x="${i*w+2+Math.min(46,w-4)/2}" y="144" text-anchor="middle">${new Date(o.n.end).getDate()}</text>`}).join('')+'</svg><p class="dim s">Percentagem da noite a ressonar, por dia do mês.</p>';
+    const av=a=>a.reduce((x,o)=>x+o.s.pct,0)/a.length*100;
+    $('tagCmp').textContent=TAGS.map(t=>{const a=V.filter(o=>o.n.tags.includes(t)),b=V.filter(o=>!o.n.tags.includes(t));return a.length>=3&&b.length>=3?`${t}: ${av(a).toFixed(0)}% com, ${av(b).toFixed(0)}% sem.`:''}).filter(Boolean).join(' ');
+  }
+}
+$('start').onclick=()=>start(false);$('test').onclick=()=>start(true);
+$('export').onclick=async()=>{const L=await allNights(),u=URL.createObjectURL(new Blob([JSON.stringify(L.filter(n=>!n.test),null,1)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='sono.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4)};
+$('demo').onclick=()=>{const d=new Date();d.setHours(23,20,0,0);const st=+d-864e5,bins=[];let r=7;const rnd=()=>(r=r*16807%2147483647)/2147483647;
+  for(let i=0;i<460;i++){const z=(i>50&&i<95)||(i>170&&i<235)||(i>330&&i<360);bins.push({c:60,s:z?20+rnd()*40:0,l:z?(i>170&&i<235?18+rnd()*12:9+rnd()*8):0,n:rnd()>.975?1:0})}
+  show({start:st,end:st+460*6e4,bins,gaps:[],tags:[],note:''},true)};
+const ua=navigator.userAgent,env=$('env');
+if(navigator.standalone||matchMedia('(display-mode: standalone)').matches){env.hidden=false;env.textContent='Abriste a app a partir do ecrã principal. Assim o iOS corta o microfone ao bloquear. Abre este endereço num separador do Safari.'}
+else if(/CriOS|FxiOS|EdgiOS|GSA|FBAN|Instagram/.test(ua)){env.hidden=false;env.textContent='Para captar com o iPhone bloqueado, abre esta página no Safari.'}
+home();
+}
+</script>
+</body>
+</html>
