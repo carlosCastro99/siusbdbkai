@@ -246,7 +246,10 @@ const db=()=>dbp??=new Promise((ok,no)=>{const r=indexedDB.open('sono',2);
   r.onsuccess=()=>{r.result.onclose=r.result.onversionchange=()=>{try{r.result.close()}catch{}dbp=null};ok(r.result)};r.onerror=()=>{dbp=null;no(r.error)}});
 const tx=async(s,m,f)=>{const d=await db();return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const saveNight=n=>tx('nights','readwrite',s=>s.put(n));
-const allNights=async()=>(await tx('nights','readonly',s=>s.getAll())).filter(n=>n.events);
+/* noites da primeira versão: só tinham totais por minuto */
+const old1=n=>{if(n.events||!n.bins)return n;n.events=[];n.cap=n.bins.map(b=>b.c);n.gaps??=[];n.tags??=[];n.pr=2;
+  let e=null;n.bins.forEach((b,i)=>{const t=n.start+i*60000;if(b.s>0){if(e){e.t1+=b.s*1000;e.level=Math.max(e.level,b.l)}else n.events.push(e={type:'snore',t0:t,t1:t+b.s*1000,level:b.l,n:0})}else e=null;for(let k=0;k<b.n;k++)n.events.push({type:'other',t0:t+k*1000,t1:t+k*1000+1000,level:15,n:1})});return n};
+const allNights=async()=>(await tx('nights','readonly',s=>s.getAll())).map(old1).filter(n=>n.events);
 const ofNight=t=>IDBKeyRange.bound([t,0],[t,1e15]);
 async function audio(n,a,b){ // áudio contínuo entre dois instantes; falhas ficam em silêncio
   const o=new Float32Array(Math.max(1,Math.round((b-a)/1000*SR))),K=IDBKeyRange.bound([n.start,a-10999],[n.start,b]);
@@ -589,15 +592,12 @@ $('del').onclick=async()=>{if(!cur)return;if($('del').textContent[0]==='A'){$('d
 async function home(){
   let L=[];try{L=await allNights()}catch{$('err').textContent='O armazenamento está bloqueado (navegação privada?). As noites não vão ser guardadas.'}
   let broke=false;
-  for(const n of L)if(n.open){n.open=false;if(!n.test&&Date.now()-n.end<3*36e5)broke=n.start;await saveNight(n)} // página fechada a meio: ficam os eventos e o som já guardados
-  for(const n of L)if(n.test)await wipe(n.start);
-  L=L.filter(n=>!n.test).sort((a,b)=>b.start-a.start);
-  for(const n of L.slice(0,3))if(!n.pk||n.stale)await scan(n).catch(()=>{});
+  for(const n of L)if(n.open){n.open=false;if(!n.test&&Date.now()-n.end<3*36e5)broke=n.start;await saveNight(n).catch(()=>{})} // página fechada a meio: ficam os eventos e o som já guardados
+  const all=L.sort((a,b)=>b.start-a.start);L=all.filter(n=>!n.test);
   last=L[0]||null;hero();
   const can=last&&Date.now()-last.end<3*36e5;$('resume').hidden=!can;if(can){$('resume').textContent=`Continuar a noite das ${hm(last.start)}`;if(broke===last.start)$('err').textContent=`A gravação parou às ${hm(last.end)}. O que estava gravado está guardado.`}
-  $('nightsS').hidden=!L.length;
-  $('nights').innerHTML=L.map(n=>{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${new Date(n.end).toLocaleDateString('pt-PT',{weekday:'long'}).replace('-feira','').replace(/^./,c=>c.toUpperCase())}, ${new Date(n.end).getDate()}/${new Date(n.end).getMonth()+1}<br><small class="dim">${dur(s.sn)} a ressonar</small></span>${spark(n)}<span class="score">${s.score??'—'}</span></button></li>`}).join('');
-  $('nights').onclick=e=>{const b=e.target.closest('button');if(b)show(L.find(n=>n.start==b.dataset.t))};
+  $('nights').innerHTML=!all.length?'<li class="dim s" style="padding:8px 0">Ainda não há noites neste browser. Cada browser guarda as suas: se já gravaste noutro sítio, como dentro da app do Claude ou num separador privado, abre a página lá.</li>':all.map(n=>{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${n.test?'Teste, '+hm(n.start)+', ':''}${new Date(n.end).toLocaleDateString('pt-PT',{weekday:n.test?'short':'long'}).replace('-feira','').replace(/^./,c=>c.toUpperCase())}, ${new Date(n.end).getDate()}/${new Date(n.end).getMonth()+1}<br><small class="dim">${dur(s.sn)} a ressonar</small></span>${spark(n)}<span class="score">${s.score??'—'}</span></button></li>`}).join('');
+  $('nights').onclick=e=>{const b=e.target.closest('button');if(b)show(all.find(n=>n.start==b.dataset.t))};
   const V=L.map(n=>({n,s:summary(n,goal())})).filter(o=>o.s.cov>=3*3600);
   $('trend').hidden=V.length<2;if(V.length>=2){
     const q=V.slice(0,14).reverse(),W=Math.min(580,innerWidth-40),top=Math.max(.05,...q.map(o=>o.s.pct)),w=W/q.length,bw=Math.min(46,w-4);
@@ -606,14 +606,17 @@ async function home(){
     const av=a=>a.reduce((x,o)=>x+o.s.pct,0)/a.length*100;
     $('tagCmp').textContent=TAGS.map(t=>{const a=V.filter(o=>o.n.tags.includes(t)),b=V.filter(o=>!o.n.tags.includes(t));return a.length>=3&&b.length>=3?`${t}: ${av(a).toFixed(0)}% com, ${av(b).toFixed(0)}% sem.`:''}).filter(Boolean).join(' ');
   }
-  try{await prune(L);const q=await navigator.storage.estimate();$('space').textContent=`Em uso: ${Math.round(q.usage/1e6)} MB.`}catch{}
+  // o trabalho pesado vem depois de a lista estar no ecrã
+  for(const n of all)if((!n.pk||n.stale)&&!n.pr&&!cur&&!R)try{if(await scan(n)&&!cur){const q=document.querySelector(`#nights [data-t="${n.start}"] svg`);if(q)q.outerHTML=spark(n);if(n===last)hero()}}catch{}
+  if(!cur&&!R)try{await prune(L)}catch{}
+  try{const q=await navigator.storage.estimate(),p=await navigator.storage.persisted?.();$('space').textContent=`Neste browser: ${L.length} ${L.length===1?'noite':'noites'}, ${Math.round(q.usage/1e6)} MB.${p?'':' O Safari pode apagar estes dados se não abrires a página durante cerca de uma semana.'}`}catch{}
 }
 $('start').onclick=()=>start(false);$('resume').onclick=()=>last&&start(false,last);$('test').onclick=()=>start(true);
 $('export').onclick=async()=>{const L=await allNights(),u=URL.createObjectURL(new Blob([JSON.stringify(L,(k,v)=>k==='pk'?undefined:v,1)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='sono.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4)};
 const ua=navigator.userAgent,env=$('env');
 if(navigator.standalone||matchMedia('(display-mode: standalone)').matches){env.hidden=false;env.textContent='Abriste a app a partir do ecrã principal. Assim o iOS pode cortar o microfone ao bloquear. Abre este endereço num separador do Safari.'}
 else if(/CriOS|FxiOS|EdgiOS|GSA|FBAN|Instagram/.test(ua)){env.hidden=false;env.textContent='Para gravar com o iPhone bloqueado, abre esta página no Safari.'}
-hero();home();
+hero();home().catch(e=>{$('err').textContent='Não consegui ler as noites guardadas: '+(e.message||e.name)+'. Não foram apagadas; recarrega a página.'});
 addEventListener('resize',()=>{hero();if(cur){$('line').innerHTML=chart(cur);paint()}});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!R&&themePref()==='auto'){applyTheme();hero();if(cur)$('line').innerHTML=chart(cur),paint()}});
 }
 </script>
