@@ -82,6 +82,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--up);border:0;bor
   <p class="dim s">Uma noite de 8 horas ocupa cerca de 230 MB. Depois do prazo ficam só os eventos, até 14 noites. Os favoritos ficam sempre. <span id="space"></span></p>
   <button class="plain" id="test" style="display:block">Testar 1 minuto com o iPhone bloqueado</button>
   <p class="dim s">O resultado do teste não fica guardado.</p>
+  <button class="plain" id="demo" style="display:block"></button>
   <button class="plain" id="export">Exportar dados (JSON, sem áudio)</button></details>
   <details><summary>O que isto mede</summary>
   <p class="dim s">A app ouve o som do quarto. Não mede fases do sono nem oxigénio, não deteta apneia e pode confundir o teu ressonar com o de outra pessoa. A pontuação é uma estimativa, não um resultado clínico.</p>
@@ -459,7 +460,7 @@ function hero(){
   $('hero').style.color=b?'#18205c':'#fff';$('sunBtn').innerHTML=dk?SUN:MOON;$('sunBtn').style.background=b?'rgba(24,32,92,.1)':'rgba(255,255,255,.16)';
   document.querySelector('meta[name=theme-color]').content=cur?sky(new Date(cur.start).getHours()):sky(h);
   $('hi').textContent=h0<5||h0>=20?'Boa noite':h0<13?'Bom dia':'Boa tarde';
-  const q=last&&summary(last,goal());$('heroP').textContent=q?(q.sn<30?'Na última noite quase não ressonaste.':`Na última noite ressonaste ${dur(q.sn)}.`):'Grava a noite e ouve de manhã o que aconteceu.';
+  const q=last&&summary(last,goal());$('heroP').textContent=last?.demo?`Noite de exemplo: ${dur(q.sn)} a ressonar.`:q?(q.sn<30?'Na última noite quase não ressonaste.':`Na última noite ressonaste ${dur(q.sn)}.`):'Grava a noite e ouve de manhã o que aconteceu.';
 }
 function wavBlob(x){
   const b=new ArrayBuffer(44+x.length*2),v=new DataView(b),str=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
@@ -529,7 +530,7 @@ $('modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.da
 function draw(n){
   const s=summary(n,goal()),E=n.events.sort((a,b)=>a.t0-b.t0),lost=n.gaps.reduce((a,g)=>a+(g[1]-g[0])/1000,0),w=$('nW');
   $('nT').textContent=n.test?'Resultado do teste':s.sn<30&&s.pct<.05?'Quase sem ressonar':`${dur(s.sn)} a ressonar`;
-  $('nS').textContent=`${day(n.end)}, das ${hm(n.start)} às ${hm(n.end)}`;w.hidden=true;
+  $('nS').textContent=`${n.demo?'Exemplo com dados inventados: ':''}${day(n.end)}, das ${hm(n.start)} às ${hm(n.end)}`;w.hidden=true;
   if(n.test){w.hidden=false;w.textContent=n.hid<40?'O ecrã esteve bloqueado pouco tempo. Repete e deixa-o bloqueado 1 minuto.':
     n.hidOk/n.hid>=.93?`Gravou ${dur(Math.min(n.hid,n.hidOk))} dos ${dur(n.hid)} com o ecrã bloqueado. Carrega em ouvir, em baixo, para confirmar. Se houver uma falha durante a noite, o relatório mostra-a.`:
     `Não é fiável neste iPhone: gravou só ${dur(n.hidOk)} dos ${dur(n.hid)} com o ecrã bloqueado. Usa "Ecrã preto, sem bloquear".`}
@@ -590,17 +591,59 @@ $('back').onclick=()=>{job++;$('player').pause();$('night').hidden=true;$('home'
 async function wipe(t){await tx('audio','readwrite',s=>s.delete(ofNight(t)));await tx('nights','readwrite',s=>s.delete(t))}
 $('del').onclick=async()=>{if(!cur)return;if($('del').textContent[0]==='A'){$('del').textContent='Toca outra vez para apagar de vez';return}await wipe(cur.start);$('back').click()};
 
+/* ---------- noites de exemplo: som sintetizado, nada é gravado ---------- */
+/* e: [início min, duração min, nível dB] do ressonar; o: [tipo, minuto] */
+const DEMOS=[
+  {at:[23,12],h:7.6,e:[[95,6,15],[262,9,18]],o:[['other',41],['voice',318]],tags:['De lado','Exercício'],note:'Dormi bem.'},
+  {at:[0,38],h:6.4,e:[[14,34,31],[62,51,41],[131,22,28],[176,64,44],[262,28,33],[318,38,37]],o:[['other',120],['voice',58],['other',301]],tags:['Álcool','De costas','Jantar tarde'],note:'Jantar de amigos.'},
+  {at:[22,55],h:8.1,e:[[48,17,22],[110,26,27],[214,12,19],[287,31,25],[402,15,21]],o:[['cough',22],['cough',37],['cough',83],['cough',171],['cough',252],['cough',377],['cough',455],['other',330]],tags:['Nariz entupido'],note:'Constipado.'},
+  {at:[23,40],h:7.2,e:[[70,19,24],[152,33,30],[310,21,26]],o:[['cry',131],['voice',133],['cry',246],['voice',249],['other',205]],tags:['Muito cansado'],note:'Acordei duas vezes.',gap:[258,271]}];
+function synth(type,sec,lv,rnd){ // devolve áudio a 16 kHz com 1 s de margem de cada lado
+  const L=Math.round((sec+2)*SR),x=new Float32Array(L),amp=Math.min(.6,10**((lv-52)/20)),nz=()=>rnd()*2-1;
+  const ring=(at,f,q,a)=>{const n=Math.min(L-at,SR*.03|0);for(let i=0;i<n;i++)x[at+i]+=a*Math.exp(-i/SR*q)*Math.sin(2*Math.PI*f*i/SR)};
+  const burst=(at,len,a,sm)=>{let l=0;for(let i=0;i<len&&at+i<L;i++){l+=(nz()-l)*sm;x[at+i]+=a*l*Math.sin(Math.PI*Math.min(1,i/len))}};
+  const buzz=(at,d,f0,F,a,j)=>{for(let t=0;t<d;){const p=t/d,g=a*Math.sin(Math.PI*Math.min(1,p*.9+.08))**.7*(.75+.5*rnd()),k=Math.round((at+t)*SR);if(k<L)F.forEach(([f,w],i)=>ring(k,f*(1+j*Math.sin(t*9+i)),260+i*120,g*w));t+=1/(f0*(1+.12*nz()))}};
+  if(type==='snore')for(let t=1;t<sec;t+=4.2+.5*nz()){const d=1.25+.3*nz(),a=amp*(.75+.35*rnd());buzz(t,d,62+10*nz(),[[190,1],[430,.6],[960,.3],[1700,.1]],a,.05);burst(t*SR|0,d*SR|0,a*.5,.25);burst((t+d+.7)*SR|0,SR*1.1|0,a*.08,.4)}
+  else if(type==='cough')for(let t=1,k=0;k<3;k++,t+=.55){burst(t*SR|0,SR*.09|0,amp*1.6,.7);burst((t+.07)*SR|0,SR*.25|0,amp*.8,.35);buzz(t+.1,.18,150,[[600,.4],[1300,.3]],amp*.6,.05)}
+  else if(type==='voice')for(let t=1;t<sec+.6;t+=.24+.2*rnd())buzz(t,.14+.14*rnd(),112+18*nz(),[[320+380*rnd(),1],[900+900*rnd(),.5],[2500,.2]],amp*.7,.08);
+  else if(type==='cry')for(let t=1;t<sec+.4;t+=1.3)buzz(t,.9,420+40*nz(),[[1050,1],[2300,.5],[3300,.25]],amp*.5,.12);
+  else{for(let i=0;i<SR*.5;i++)x[SR+i]+=amp*Math.exp(-i/SR*11)*(Math.sin(2*Math.PI*78*i/SR)+.4*nz());burst(SR*1.6|0,SR*.6|0,amp*.3,.1)}
+  for(let i=0;i<L;i++)x[i]=Math.max(-.95,Math.min(.95,x[i]))+nz()*.0009;return x}
+async function addDemos(){
+  let q=20261;const rnd=()=>(q=q*16807%2147483647)/2147483647;
+  for(const[i,D]of DEMOS.entries()){
+    const d=new Date();d.setDate(d.getDate()-(D.at[0]<12?1+i:2+i));d.setHours(D.at[0],D.at[1],0,7);
+    const st=+d,S=Math.round(D.h*3600),end=st+S*1000,pk=new Int8Array(S+1),ev=[],w=[];
+    for(let k=0;k<=S;k++)pk[k]=-62+rnd()*4+2.5*Math.sin(k/1700)+(rnd()>.998?12*rnd():0);
+    for(const[m,l,v]of D.e){const a=m*60,b=a+l*60;ev.push({type:'snore',t0:st+a*1000,t1:st+b*1000,level:v,n:Math.round(l*60/4.3)});w.push(['snore',a,30,v]);
+      for(let k=a;k<b;k++){const p=(k-a)/(b-a),sh=.72+.28*Math.sin(Math.PI*p)+.08*Math.sin(k/47),on=k%4<2;pk[k]=Math.max(pk[k],-61+v*sh*(on?1:.35)+rnd()*4)}}
+    for(const[t,m]of D.o){const a=m*60+(rnd()*40|0),l={cough:2,voice:6,cry:9,other:1}[t],v=20+rnd()*12;ev.push({type:t,t0:st+a*1000,t1:st+(a+l)*1000,level:v,n:1});w.push([t,a,l,v]);for(let k=0;k<l;k++)pk[a+k]=-60+v+rnd()*5}
+    const gaps=[];if(D.gap){gaps.push(D.gap.map(m=>st+m*60000));pk.fill(-128,D.gap[0]*60,D.gap[1]*60)}
+    const cap=[];for(let m=0;m<S/60;m++)cap.push(D.gap&&m>=D.gap[0]&&m<D.gap[1]?0:60);
+    const parts=[];for(let t=st;t<end;t+=36e5)parts.push([t,Math.min(end,t+36e5)]);
+    const blocks=[];for(const[t,a,l,v]of w){const x=synth(t,l,v,rnd),n=Math.floor(x.length/SR);let ix=0;for(let s=0;s<n;s+=10){const m=Math.min(10,n-s),b=new Uint8Array(m*REC);for(let j=0;j<m;j++)ix=encode(x.subarray((s+j)*SR,(s+j+1)*SR),b,j*REC,ix);blocks.push([[st,st+(a-1+s)*1000],b.buffer])}
+      await new Promise(r=>setTimeout(r))}
+    await tx('audio','readwrite',s=>{for(const[k,b]of blocks)s.put(b,k)});
+    await saveNight({start:st,end,open:false,demo:true,pr:1,cap,events:ev.sort((a,b)=>a.t0-b.t0),parts,gaps,tags:D.tags,note:D.note,hid:0,hidOk:0,pk});
+  }}
+const demoBtn=async b=>{if(b.disabled)return;b.disabled=true;const had=(await allNights()).filter(n=>n.demo);b.textContent=had.length?'A remover…':'A criar as noites…';
+  try{if(had.length)for(const n of had)await wipe(n.start);else await addDemos()}catch{$('err').textContent='Não consegui guardar as noites de exemplo neste browser.'}finally{b.disabled=false}
+  await home();scrollTo(0,0)};
+$('demo').onclick=e=>demoBtn(e.currentTarget);
+
 /* ---------- início ---------- */
 async function home(){
   let L=[];try{L=await allNights()}catch{$('err').textContent='O armazenamento está bloqueado (navegação privada?). As noites não vão ser guardadas.'}
   let broke=false;
   for(const n of L)if(n.open){n.open=false;if(!n.test&&Date.now()-n.end<3*36e5)broke=n.start;await saveNight(n).catch(()=>{})} // página fechada a meio: ficam os eventos e o som já guardados
   for(const n of L)if(n.test)await wipe(n.start).catch(()=>{});
-  L=L.filter(n=>!n.test).sort((a,b)=>b.start-a.start);const all=L;
-  $('nights').innerHTML=!all.length?'<li class="dim s" style="padding:8px 0">Ainda não há noites neste browser. Cada browser guarda as suas: se já gravaste noutro sítio, como dentro da app do Claude ou num separador privado, abre a página lá.</li>':all.map(n=>{try{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${new Date(n.end).toLocaleDateString('pt-PT',{weekday:'long'}).replace('-feira','').replace(/^./,c=>c.toUpperCase())}, ${new Date(n.end).getDate()}/${new Date(n.end).getMonth()+1}<br><small class="dim">${dur(s.sn)} a ressonar</small></span>${spark(n)}<span class="score">${s.score??'—'}</span></button></li>`}catch{return `<li><button data-t="${n.start}"><span>${day(n.start)}<br><small class="dim">Não consegui ler o resumo</small></span></button></li>`}}).join('');
+  L=L.filter(n=>!n.test).sort((a,b)=>b.start-a.start);const all=L,demo=all.some(n=>n.demo);
+  L=all.filter(n=>!n.demo);const real=L.length;if(!real)L=all; // com noites reais, os exemplos não entram nas contas
+  $('demo').textContent=demo?'Remover as noites de exemplo':'Adicionar 4 noites de exemplo';
+  $('nights').innerHTML=!all.length?'<li class="dim s" style="padding:8px 0">Ainda não há noites neste browser. Cada browser guarda as suas: se já gravaste noutro sítio, como dentro da app do Claude ou num separador privado, abre a página lá.</li><li><button class="plain" id="demo2" style="color:var(--calm)">Ver com 4 noites de exemplo</button></li>':all.map(n=>{try{const s=summary(n,goal());return `<li><button data-t="${n.start}"><span>${n.demo?'Exemplo':new Date(n.end).toLocaleDateString('pt-PT',{weekday:'long'}).replace('-feira','').replace(/^./,c=>c.toUpperCase())}, ${new Date(n.end).getDate()}/${new Date(n.end).getMonth()+1}<br><small class="dim">${dur(s.sn)} a ressonar</small></span>${spark(n)}<span class="score">${s.score??'—'}</span></button></li>`}catch{return `<li><button data-t="${n.start}"><span>${day(n.start)}<br><small class="dim">Não consegui ler o resumo</small></span></button></li>`}}).join('');
   last=L[0]||null;hero();
-  const can=last&&Date.now()-last.end<3*36e5;$('resume').hidden=!can;if(can){$('resume').textContent=`Continuar a noite das ${hm(last.start)}`;if(broke===last.start)$('err').textContent=`A gravação parou às ${hm(last.end)}. O que estava gravado está guardado.`}
-  $('nights').onclick=e=>{const b=e.target.closest('button');if(b)show(all.find(n=>n.start==b.dataset.t))};
+  const can=last&&!last.demo&&Date.now()-last.end<3*36e5;$('resume').hidden=!can;if(can){$('resume').textContent=`Continuar a noite das ${hm(last.start)}`;if(broke===last.start)$('err').textContent=`A gravação parou às ${hm(last.end)}. O que estava gravado está guardado.`}
+  $('nights').onclick=e=>{const b=e.target.closest('button');if(b?.id==='demo2')return demoBtn(b);if(b)show(all.find(n=>n.start==b.dataset.t))};
   const V=L.map(n=>({n,s:summary(n,goal())})).filter(o=>o.s.cov>=3*3600);
   $('trend').hidden=V.length<2;if(V.length>=2){
     const q=V.slice(0,14).reverse(),W=Math.min(580,innerWidth-40),top=Math.max(.05,...q.map(o=>o.s.pct)),w=W/q.length,bw=Math.min(46,w-4);
@@ -611,11 +654,11 @@ async function home(){
   }
   // o trabalho pesado vem depois de a lista estar no ecrã
   for(const n of all)if((!n.pk||n.stale)&&!n.pr&&!cur&&!R)try{if(await scan(n)&&!cur){const q=document.querySelector(`#nights [data-t="${n.start}"] svg`);if(q)q.outerHTML=spark(n);if(n===last)hero()}}catch{}
-  if(!cur&&!R)try{await prune(L)}catch{}
-  try{const q=await navigator.storage.estimate(),p=await navigator.storage.persisted?.();$('space').textContent=`Neste browser: ${L.length} ${L.length===1?'noite':'noites'}, ${Math.round(q.usage/1e6)} MB.${p?'':' O Safari pode apagar estes dados se não abrires a página durante cerca de uma semana.'}`}catch{}
+  if(!cur&&!R)try{await prune(all.filter(n=>!n.demo))}catch{}
+  try{const q=await navigator.storage.estimate(),p=await navigator.storage.persisted?.();$('space').textContent=`Neste browser: ${real} ${real===1?'noite':'noites'}, ${Math.round(q.usage/1e6)} MB.${p?'':' O Safari pode apagar estes dados se não abrires a página durante cerca de uma semana.'}`}catch{}
 }
 $('start').onclick=()=>start(false);$('resume').onclick=()=>last&&start(false,last);$('test').onclick=()=>start(true);
-$('export').onclick=async()=>{const L=await allNights(),u=URL.createObjectURL(new Blob([JSON.stringify(L,(k,v)=>k==='pk'?undefined:v,1)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='sono.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4)};
+$('export').onclick=async()=>{const L=(await allNights()).filter(n=>!n.demo),u=URL.createObjectURL(new Blob([JSON.stringify(L,(k,v)=>k==='pk'?undefined:v,1)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='sono.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4)};
 const ua=navigator.userAgent,env=$('env');
 if(navigator.standalone||matchMedia('(display-mode: standalone)').matches){env.hidden=false;env.textContent='Abriste a app a partir do ecrã principal. Assim o iOS pode cortar o microfone ao bloquear. Abre este endereço num separador do Safari.'}
 else if(/CriOS|FxiOS|EdgiOS|GSA|FBAN|Instagram/.test(ua)){env.hidden=false;env.textContent='Para gravar com o iPhone bloqueado, abre esta página no Safari.'}
